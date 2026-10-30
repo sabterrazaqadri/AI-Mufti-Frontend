@@ -47,6 +47,20 @@ export function isRefusalAnswer(text: string | null | undefined): boolean {
   return REFUSAL_MARKERS.some((m) => low.includes(m.toLowerCase()));
 }
 
+/**
+ * The chat stream ends with this record separator followed by base64(JSON) of the
+ * sources the answer actually cited — which replaces the provisional X-Sources
+ * header (every passage retrieved, cited or not).
+ */
+export const SOURCES_TRAILER = "\x1e";
+
+/** Split a (possibly still streaming) reply into its text and its cited sources. */
+export function splitSourcesTrailer(raw: string): { text: string; cited: Source[] | null } {
+  const at = raw.indexOf(SOURCES_TRAILER);
+  if (at === -1) return { text: raw, cited: null };
+  return { text: raw.slice(0, at), cited: decodeSources(raw.slice(at + 1)) };
+}
+
 /** Decode the base64(JSON) X-Sources header into citation cards (UTF-8 safe). */
 export function decodeSources(header: string | null): Source[] {
   if (!header) return [];

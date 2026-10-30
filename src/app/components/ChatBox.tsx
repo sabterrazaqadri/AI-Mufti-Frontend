@@ -6,7 +6,14 @@ import ChatMessage from "./ChatMessage";
 import AuthModal from "./AuthModal";
 import VoiceInput from "./VoiceInput";
 import Logo from "./Logo";
-import { chatApi, decodeSources, isRefusalAnswer, type ChatMessageDTO, type Source } from "../lib/api";
+import {
+  chatApi,
+  decodeSources,
+  isRefusalAnswer,
+  splitSourcesTrailer,
+  type ChatMessageDTO,
+  type Source,
+} from "../lib/api";
 
 interface Message {
   role: "user" | "assistant";
@@ -121,19 +128,30 @@ export default function ChatBox({ currentChatId, onChatIdChange }: ChatBoxProps)
         if (!reader) throw new Error("No reader available");
 
         const decoder = new TextDecoder();
-        let accumulated = "";
+        let raw = "";
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          accumulated += decoder.decode(value, { stream: true });
-          // Drop the retrieved sources the moment the answer reveals itself as a
-          // refusal / out-of-scope reply — no citations under "koi mustanad hawala
-          // nahi". The marker sits at the start of the refusal, so it hides before
-          // any flash. Real answers keep their sources.
-          const shown = isRefusalAnswer(accumulated) ? undefined : sources;
+          raw += decoder.decode(value, { stream: true });
+          // The header lists every retrieved passage, cited or not, so sources stay
+          // hidden while the answer streams. The stream ends with the passages the
+          // answer actually cited, and only those are shown. A backend that sends no
+          // trailer falls back to the header — never under a refusal.
+          const { text, cited } = splitSourcesTrailer(raw);
+          const shown = cited && cited.length ? cited : undefined;
           setMessages((prev) => {
             const copy = [...prev];
-            copy[copy.length - 1] = { role: "assistant", content: accumulated, sources: shown };
+            copy[copy.length - 1] = { role: "assistant", content: text, sources: shown };
+            return copy;
+          });
+        }
+        // Old backend (no trailer): keep the previous behaviour of showing the
+        // header's sources once the answer is complete, unless it is a refusal.
+        const { text: finalText, cited: finalCited } = splitSourcesTrailer(raw);
+        if (finalCited === null && !isRefusalAnswer(finalText) && sources.length) {
+          setMessages((prev) => {
+            const copy = [...prev];
+            copy[copy.length - 1] = { role: "assistant", content: finalText, sources };
             return copy;
           });
         }
