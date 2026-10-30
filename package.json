@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "better-auth": "^1.6.20",
     "framer-motion": "^12.23.26",
     "next": "16.1.1",

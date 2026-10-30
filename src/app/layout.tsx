@@ -3,6 +3,7 @@ import { Geist, Noto_Nastaliq_Urdu, Cormorant_Garamond } from "next/font/google"
 import { ToastProvider } from "./components/ToastProvider";
 import { ConfirmProvider } from "./components/ConfirmProvider";
 import ServiceWorker from "./components/ServiceWorker";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 // Loaded after globals so the site/marketing layer can build on its tokens.
 import "./site.css";
@@ -69,6 +70,7 @@ export const metadata: Metadata = {
     images: ["/og.png"],
   },
   robots: { index: true, follow: true },
+  verification: { google: "Gr1Xdew0bzve9ycSZxL6MA3aipz8ox8sF1tq-XQ0-Rw" },
 };
 
 export const viewport: Viewport = {
@@ -91,6 +93,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <ConfirmProvider>{children}</ConfirmProvider>
         </ToastProvider>
         <ServiceWorker />
+        <Analytics />
       </body>
     </html>
   );
