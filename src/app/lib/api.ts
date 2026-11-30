@@ -147,27 +147,49 @@ export interface LibraryPageDetail {
 }
 
 /**
- * How long a rendered library page stays cached. Deliberately short: the corpus
- * only changes when a book is ingested, but a page rendered while the backend was
- * asleep shows "could not be reached", and that failure gets cached too — an hour
- * of a broken shelf is far worse than re-rendering a page that rarely changes.
+ * How long a rendered library or Quran page stays cached: a week. The corpus only
+ * changes when a book is ingested, and every regeneration wakes the backend and
+ * the Neon compute, whose free plan allows ~400 awake hours a month. With ~11,000
+ * library pages and crawlers walking them, a 5-minute window kept the database
+ * awake most of the day.
+ *
+ * A failed read no longer gets cached as an empty shelf: at runtime getJson
+ * throws instead, so Next keeps serving the last good copy of the page and tries
+ * again on the next visit.
  */
-export const LIBRARY_REVALIDATE = 300;
+export const LIBRARY_REVALIDATE = 604800;
+
+/** Published answers: the /masla list gains entries, so it refreshes hourly. */
+export const ANSWERS_REVALIDATE = 3600;
+
+/** `next build` prerenders pages; a sleeping backend must not fail the deploy. */
+const IS_BUILD = process.env.NEXT_PHASE === "phase-production-build";
+
+class BackendUnavailableError extends Error {
+  constructor(path: string) {
+    super(`Backend unavailable for ${path}`);
+    this.name = "BackendUnavailableError";
+  }
+}
 
 /**
  * Library reads are public and unauthenticated, so they can run on the server for
  * SEO.
  *
- * None of these throw: they run during the production build, and a sleeping or
- * briefly unreachable backend must degrade to an empty shelf, not fail the deploy.
- * They do retry, because "briefly unreachable" is the normal case on a free tier
- * that spins down after 15 minutes idle and needs ~30s to wake.
+ * They retry, because "briefly unreachable" is the normal case on a free tier
+ * that spins down after 15 minutes idle and needs ~30s to wake. A 4xx is a real
+ * answer and returns null. If the backend never answers, the production build
+ * degrades to an empty shelf (a sleeping backend must not fail the deploy), but
+ * at runtime the read throws, so the failure is never cached for a week.
  */
-async function getJson<T>(path: string, attempts = 3): Promise<T | null> {
+async function getJson<T>(
+  path: string,
+  { attempts = 3, revalidate = LIBRARY_REVALIDATE }: { attempts?: number; revalidate?: number } = {}
+): Promise<T | null> {
   for (let i = 0; i < attempts; i += 1) {
     try {
       const res = await fetch(`${API_URL}${path}`, {
-        next: { revalidate: LIBRARY_REVALIDATE },
+        next: { revalidate },
         // The backend sleeps on the free tier and takes ~30s to wake, so the
         // first try is short and later ones wait out a cold start.
         signal: AbortSignal.timeout(i === 0 ? 8000 : 30000),
@@ -182,7 +204,8 @@ async function getJson<T>(path: string, attempts = 3): Promise<T | null> {
       await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
     }
   }
-  return null;
+  if (IS_BUILD) return null;
+  throw new BackendUnavailableError(path);
 }
 
 export const libraryApi = {
@@ -245,11 +268,14 @@ export interface PublicAnswer {
 
 export const answersApi = {
   get: (slug: string) =>
-    getJson<PublicAnswer>(`/api/answers/${encodeURIComponent(slug)}`),
+    getJson<PublicAnswer>(`/api/answers/${encodeURIComponent(slug)}`, {
+      revalidate: ANSWERS_REVALIDATE,
+    }),
 
   list: async (limit = 60): Promise<{ slug: string; question: string; created_at: string }[]> => {
     const data = await getJson<{ answers: { slug: string; question: string; created_at: string }[] }>(
-      `/api/answers?limit=${limit}`
+      `/api/answers?limit=${limit}`,
+      { revalidate: ANSWERS_REVALIDATE }
     );
     return data?.answers ?? [];
   },

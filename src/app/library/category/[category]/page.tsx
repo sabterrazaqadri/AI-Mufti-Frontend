@@ -7,7 +7,8 @@ import { libraryApi } from "../../../lib/api";
 
 // Short on purpose: a page rendered while the backend was asleep caches its
 // "could not be reached" state too, so it must expire quickly.
-export const revalidate = 300;
+// A week: see LIBRARY_REVALIDATE in lib/api.ts.
+export const revalidate = 604800;
 
 // This static "category" segment sits alongside the dynamic /library/[slug], and
 // Next resolves static segments first, so book slugs are unaffected.
